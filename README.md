@@ -39,7 +39,7 @@ For the tarball use `./AppRun` in place of the AppImage filename. If FUSE is una
 
 ### Updating and recompiling
 
-RecompLauncher uses the copy it kept during setup. For a manual build, run the same program with `--prepare` to check or rebuild the kept copy. The build is skipped when the cached library is current. `--game=PATH` selects a different copy. The existing Windows v1.0 installer remains available in the [v1.0 release](https://github.com/joao-rab/professor-layton-azran-legacy-recomp/releases/tag/v1.0).
+RecompLauncher uses the copy it kept during setup. For a manual build, run the same program with `--prepare` to check or rebuild the kept copy. The build is skipped when the cached library is current. `--game=PATH` selects a different copy.
 
 ## The install folder
 
@@ -189,11 +189,11 @@ The **PC kits** [GitHub Actions workflow](.github/workflows/linux-appimage.yml) 
 | [fearkov · 3dsrecomp](https://github.com/fearkov/3dsrecomp) | 3DS static recompiler (ARM to C) |
 | [SDL](https://libsdl.org/) | Switch Pro controller input on Windows |
 | [Zig](https://ziglang.org/) | The C compiler preparation downloads when the system has none |
-| [AppImage](https://appimage.org/) | The Linux installer's format (appimagetool and its runtime) |
+| [AppImage](https://appimage.org/) | The Linux package's format (appimagetool and its runtime) |
 | Citra / [Azahar](https://github.com/azahar-emu/azahar) | The texture pack and cheat formats |
 
 ## License
 
-The kit's code (the setup, the Linux installer and the workflows) and the changes to Zakuro in `kit/zakuro-local.patch` are licensed under the [GNU General Public License v3.0 or later](LICENSE). Zakuro and 3dsrecomp are MIT-licensed; their notices stay with their code. See `files\SDL3-LICENSE.txt` for SDL's license (zlib). The Miracle Mask's 60 FPS cheat, which this game's comes from, keeps its original authorship.
+The kit's code (the preparation patch, the packaging scripts and the workflows) and the changes to Zakuro in `kit/zakuro-local.patch` are licensed under the [GNU General Public License v3.0 or later](LICENSE). Zakuro and 3dsrecomp are MIT-licensed; their notices stay with their code. See `files\SDL3-LICENSE.txt` for SDL's license (zlib). The Miracle Mask's 60 FPS cheat, which this game's comes from, keeps its original authorship.
 
 *Professor Layton and the Azran Legacy* belongs to Level-5 and Nintendo. Use your own legally obtained copy of the game. Keep the game files, saves and the generated install folder private.
