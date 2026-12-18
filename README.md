@@ -116,24 +116,6 @@ Cheats use the **Citra format** and live in `cheats\00040000000F3000.txt`. The f
 
 Open **Esc → Cheats** to turn entries on or off. Add your own entries to the same file: a `[Name]` line, an optional `*citra_enabled` line to start it on, then the code lines.
 
-## How the 60 FPS address was found
-
-Azran Legacy runs on the same Level-5 engine as the Miracle Mask, so its 60 FPS cheat was derived from the Miracle Mask's `004258A0 00000101` by comparing the two games' code. The `.code` sections were taken out of both ROMs and disassembled.
-
-**In the Miracle Mask:**
-- The function at `0x2D3A84` sets the frame interval: the number of screen refreshes each picture is shown, clamped to 1–6.
-- It stores two bytes in a global object at `0x425028`: the base interval at offset `+0x878` and the current interval at `+0x879`.
-- It also stores the pictures per second (`60 / interval`) at `+0x87C`, and the ratio current ÷ base as a float at `+0x880`.
-- The frame loop at `0x377F60` waits until the current number of refreshes has gone by.
-- The cheat writes `0x0101` at `0x4258A0` (`0x425028 + 0x878`): base 1 and current 1, which means one refresh per picture. Because base and current stay equal, the game's speed doesn't change.
-
-**In Azran Legacy:**
-- The same setter is at `0x25FC14` (`cmp r2,#1 / movlo / cmp r2,#6 ...`). The fields have moved to `+0x8F8` and `+0x8F9`.
-- The frame loop is at `0x101F10`. It is called from `0x1015B4` on the object at `0x3EC028`.
-- So the cheat is `0x3EC028 + 0x8F8 = 0x3EC920`, value `0x0101`.
-
-If the game runs too fast or some scene misbehaves, turn the cheat off in the menu (Esc > Cheats) and report it.
-
 ## Saves and save states
 
 - **Saves** are in `saves\`. Back up the whole folder before reinstalling or trying a new build.
@@ -184,7 +166,6 @@ The **PC kits** [GitHub Actions workflow](.github/workflows/linux-appimage.yml) 
 
 | Project | Contribution |
 | --- | --- |
-| [Reshiban · 60FPS-AR-CHEATS-3DS](https://github.com/Reshiban/60FPS-AR-CHEATS-3DS) | The Miracle Mask's 60 FPS cheat (based on the [GBAtemp 60 FPS thread](https://gbatemp.net/threads/60-fps-patches-cheat-codes-releases-and-discussion.550527/) by Hazerou), from which this game's was found |
 | [fearkov · Zakuro](https://github.com/fearkov/zakuro) | 3DS runtime: kernel and services (HLE), Vulkan GPU renderer, sound, cheats, texture packs, save states |
 | [fearkov · 3dsrecomp](https://github.com/fearkov/3dsrecomp) | 3DS static recompiler (ARM to C) |
 | [SDL](https://libsdl.org/) | Switch Pro controller input on Windows |
