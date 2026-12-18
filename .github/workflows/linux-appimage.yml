@@ -1,0 +1,230 @@
+# Builds the Linux installer (AppImage and tarball): Zakuro 0.2.33 with kit/zakuro-local.patch (the game program,
+# zakuro-game) and 3dsrecomp at the commit Zakuro pins, packed by kit/linux/package.sh. Built on Ubuntu 22.04 so the
+# programs run on systems as new as it or newer. A version tag also builds Windows and stages both kits in a release draft.
+name: PC kits
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v[0-9]*']
+    paths:
+      - '.github/workflows/linux-appimage.yml'
+      - 'kit/**'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version, for example v1.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  ZAKURO_REPO: https://github.com/fearkov/zakuro.git
+  ZAKURO_COMMIT: '14e5786904727f8438600741e6b74b65be5e9f42'     # Zakuro 0.2.33, the base of kit/zakuro-local.patch
+  RECOMP_REPO: https://github.com/fearkov/3dsrecomp.git
+  RECOMP_COMMIT: '730fbac3b104a904d1a3d2faab8b3c903fad7a09'    # the 3dsrecomp Zakuro 0.2.33 pins
+  EXE: LaytonAzranLegacy
+  # The shared Rust crate keeps this binary name. Both installers use EXE for the installed program.
+  BIN: LaytonMiracleMask
+  ZAKURO_GAME_TITLE: '00040000000F3000'
+  ZAKURO_GAME_NAME: Professor Layton and the Azran Legacy
+  ZAKURO_FPS_CREDIT: reshiban-engine
+  ZAKURO_PROJECT_URL: https://github.com/joao-rab/professor-layton-azran-legacy-recomp
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    steps:
+      - name: Tools and library headers
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential ca-certificates clang curl file git \
+            libasound2-dev libudev-dev pkg-config
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Version
+        id: version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ -n "$REQUESTED_VERSION" ]; then
+            version="$REQUESTED_VERSION"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="$GITHUB_REF_NAME"
+          else
+            base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0)
+            version="$base-preview.$(echo "$GITHUB_SHA" | cut -c1-7)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Building $version"
+
+      - name: Cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ env.ZAKURO_COMMIT }}-${{ env.RECOMP_COMMIT }}-${{ hashFiles('kit/zakuro-local.patch') }}
+          restore-keys: cargo-${{ env.ZAKURO_COMMIT }}-
+
+      - name: The game program (Zakuro with the kit's patch)
+        run: |
+          git clone "$ZAKURO_REPO" "$RUNNER_TEMP/zakuro"
+          cd "$RUNNER_TEMP/zakuro"
+          git checkout "$ZAKURO_COMMIT"
+          git apply --whitespace=nowarn "$GITHUB_WORKSPACE/kit/zakuro-local.patch"
+          cargo build --release -p zakuro-game
+
+      - name: 3dsrecomp
+        run: |
+          git clone "$RECOMP_REPO" "$RUNNER_TEMP/3dsrecomp"
+          cd "$RUNNER_TEMP/3dsrecomp"
+          git checkout "$RECOMP_COMMIT"
+          cargo build --release --bin 3dsrecomp
+
+      - name: Package the installer
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          sh kit/linux/package.sh "$RUNNER_TEMP/zakuro/target/release/$BIN" "$RUNNER_TEMP/3dsrecomp/target/release/3dsrecomp" \
+            "$VERSION" dist
+
+      # the installer starts, finds the compiler, and refuses an encrypted copy (two fake 512-byte NCCH headers)
+      - name: Check the installer
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          XDG_STATE_HOME: ${{ runner.temp }}/state
+        run: |
+          image="$GITHUB_WORKSPACE/dist/$EXE-$VERSION-linux-x64.AppImage"
+          "$image" --help | grep -F 'Linux x86-64'
+          fake() {   # fake <file> <flags byte, octal>: an NCCH header, program id 00040000000F3000 (octal escapes: sh's printf has no \x)
+            head -c 512 /dev/zero > "$1"
+            printf 'NCCH' | dd of="$1" bs=1 seek=256 conv=notrunc 2>/dev/null
+            printf '\000\060\017\000\000\000\004\000' | dd of="$1" bs=1 seek=280 conv=notrunc 2>/dev/null
+            printf "\\$2" | dd of="$1" bs=1 seek=399 conv=notrunc 2>/dev/null
+          }
+          fake "$RUNNER_TEMP/decrypted.cxi" 004
+          fake "$RUNNER_TEMP/encrypted.cxi" 000
+          "$image" --check --yes --rom "$RUNNER_TEMP/decrypted.cxi" | grep -F 'title 00040000000F3000'
+          status=0
+          "$image" --check --yes --rom "$RUNNER_TEMP/encrypted.cxi" || status=$?
+          test "$status" -eq 1
+          grep -F 'this copy is encrypted' "$XDG_STATE_HOME"/layton-azran-legacy-recomp/logs/install-linux-*.log
+          tar -tzf "$GITHUB_WORKSPACE/dist/$EXE-$VERSION-linux-x64.tar.gz" | grep -F "bin/$EXE"
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.EXE }}-${{ steps.version.outputs.version }}-linux-x64
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TARGET: x86_64-pc-windows-gnu
+      SDL_VERSION: '3.4.16'
+      SDL_ARCHIVE_SHA256: 9828bb735cf8a007bcf0ac5aa9f01f3fcb54b7ca67c932e775c905c5d5053a60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Windows cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-x86-64
+          rustup update stable
+          rustup target add --toolchain stable "$TARGET"
+
+      - name: Build the launcher and recompiler
+        run: |
+          git clone "$ZAKURO_REPO" "$RUNNER_TEMP/zakuro"
+          git -C "$RUNNER_TEMP/zakuro" checkout "$ZAKURO_COMMIT"
+          git -C "$RUNNER_TEMP/zakuro" apply --whitespace=nowarn "$GITHUB_WORKSPACE/kit/zakuro-local.patch"
+          cd "$RUNNER_TEMP/zakuro"
+          RUSTFLAGS='-C link-self-contained=no' CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=true \
+            cargo +stable build --release --target "$TARGET" -p zakuro-game
+
+          git clone "$RECOMP_REPO" "$RUNNER_TEMP/3dsrecomp"
+          cd "$RUNNER_TEMP/3dsrecomp"
+          git checkout "$RECOMP_COMMIT"
+          RUSTFLAGS='-C link-self-contained=no' CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=true \
+            cargo +stable build --release --target "$TARGET" --bin 3dsrecomp
+
+      - name: Package and check the Windows installer
+        run: |
+          GAME_EXE="$RUNNER_TEMP/zakuro/target/$TARGET/release/$BIN.exe" sh kit/setup/build_setup.sh
+          archive="$RUNNER_TEMP/SDL3-devel-$SDL_VERSION-mingw.zip"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL3-devel-$SDL_VERSION-mingw.zip"
+          echo "$SDL_ARCHIVE_SHA256  $archive" | sha256sum -c -
+
+          package="$EXE-$GITHUB_REF_NAME-windows-x64"
+          mkdir -p "dist/$package/files"
+          cp "$EXE-Setup.exe" README.md LICENSE "dist/$package/"
+          cp "$RUNNER_TEMP/zakuro/LICENSE" "dist/$package/files/Zakuro-LICENSE.txt"
+          cp "files/SDL3-LICENSE.txt" "$RUNNER_TEMP/3dsrecomp/target/$TARGET/release/3dsrecomp.exe" "dist/$package/files/"
+          unzip -p "$archive" "SDL3-$SDL_VERSION/x86_64-w64-mingw32/bin/SDL3.dll" > "dist/$package/files/SDL3.dll"
+          for binary in "dist/$package/$EXE-Setup.exe" "dist/$package/files/3dsrecomp.exe" "dist/$package/files/SDL3.dll"; do
+            file "$binary" | grep -F 'x86-64'
+          done
+          (cd dist && zip -qr "$package.zip" "$package" && unzip -t "$package.zip")
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.EXE }}-${{ github.ref_name }}-windows-x64
+          path: dist/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [build, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ env.EXE }}-${{ github.ref_name }}-*-x64
+          path: dist
+          merge-multiple: true
+
+      - name: Release notes
+        run: |
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          [ -f "$notes" ] || printf 'See the [README](%s/%s#readme).\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" > "$notes"
+
+      - name: Stage the release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          body_path: docs/releases/${{ github.ref_name }}.md
+          draft: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/${{ env.EXE }}-${{ github.ref_name }}-windows-x64.zip
+            dist/${{ env.EXE }}-${{ github.ref_name }}-linux-x64.AppImage
+            dist/${{ env.EXE }}-${{ github.ref_name }}-linux-x64.tar.gz

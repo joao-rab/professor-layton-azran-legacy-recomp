@@ -1,0 +1,7 @@
+LaytonAzranLegacy-Setup.exe
+LaytonAzranLegacy-Setup.ini
+files/3dsrecomp.exe
+files/SDL3.dll
+kit/setup/game.bin
+kit/setup/setup.res
+dist/
