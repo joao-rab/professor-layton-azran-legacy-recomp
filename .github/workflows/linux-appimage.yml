@@ -178,7 +178,6 @@ jobs:
           cp README.md LICENSE recomplauncher.json "dist/$package/"
           cp files/Zakuro-LICENSE.txt files/SDL3-LICENSE.txt "dist/$package/"
           unzip -p "$archive" "SDL3-$SDL_VERSION/x86_64-w64-mingw32/bin/SDL3.dll" > "dist/$package/SDL3.dll"
-          sh kit/package-zig.sh windows "dist/$package/tools/zig"
           for binary in "dist/$package/$EXE.exe" "dist/$package/SDL3.dll"; do
             file "$binary" | grep -F 'x86-64'
           done
